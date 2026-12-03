@@ -246,7 +246,8 @@ classdef mvBayes
             end
             center = repmat(obj.basisInfo.Ycenter', 1, size(YstandardPost,2), size(YstandardPost,1));
             center = permute(center, [3 2 1]);
-            Ypost = YstandardPost .* obj.basisInfo.Yscale + center;
+            % Yscale is 1 x nMV (or scalar); align it with the nMV dimension.
+            Ypost = YstandardPost .* reshape(obj.basisInfo.Yscale, 1, 1, []) + center;
             clear YstandardPost
 
             if addTruncError
@@ -398,6 +399,12 @@ classdef mvBayes
                 labels = {char(labels)};
             elseif isempty(labels)
                 labels = modelParams;
+            end
+
+            if isempty(modelParams)
+                warning('mvBayes:noPlottableParams', ...
+                    'No plottable parameters found in obj.bmList{1}.samples.');
+                return
             end
 
             nParams = numel(modelParams);

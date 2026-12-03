@@ -192,5 +192,24 @@ classdef BasisTest < matlab.unittest.TestCase
                 'basisSetup:customBasisSize');
         end
 
+
+        function nBasisCappedAtAvailableWithWarning(testCase)
+            rng(3);
+            Y = randn(40, 6);
+            customBasis = orthogonalize(randn(2, 6));
+            obj = testCase.verifyWarning( ...
+                @() basisSetup(Y, "custom", customBasis, 5), ...
+                'basisSetup:nBasisTooLarge');
+            testCase.verifyEqual(obj.nBasis, 2);
+            testCase.verifySize(obj.basis, [2 6]);
+        end
+
+        function propVarOneUsesAllAvailable(testCase)
+            rng(4);
+            Y = randn(40, 6);
+            customBasis = orthogonalize(randn(3, 6));
+            obj = basisSetup(Y, "custom", customBasis, nan, 1);
+            testCase.verifyEqual(obj.nBasis, 3);
+        end
     end
 end

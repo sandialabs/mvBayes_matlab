@@ -132,8 +132,35 @@ classdef MvCVTest < matlab.unittest.TestCase
                 'mvCV:badSplit');
         end
 
+        function kFoldsCoversEveryObservationOnce(testCase)
+            k = 5;
+            out = testCase.runCV('kFolds', k, 'seed', 1);
+            testCase.verifyEqual(out.effectiveArgs.nRep, k);
+            testCase.verifySize(out.rmse, [k 1]);
+            n = size(testCase.X, 1);
+            testCase.verifyEqual(sum(out.effectiveArgs.nTest), n);
+            testCase.verifyEqual(out.effectiveArgs.nTrain, n - out.effectiveArgs.nTest);
+        end
+
+        function badKFolds(testCase)
+            testCase.verifyError( ...
+                @() mvCV(testCase.model, testCase.X, testCase.Y, 'kFolds', 1), ...
+                'mvCV:badSplit');
+        end
+
+        function residErrorUsesYscale(testCase)
+            % With scale=true, interval width must track the response scale.
+            outA = testCase.runCV('nTrain', 30, 'nTest', 15, 'seed', 2, 'scale', true);
+            c = 1000;
+            out = mvCV(testCase.model, testCase.X, c * testCase.Y, ...
+                'nBasis', testCase.nBasis, ...
+                'residSDExtract', @(m) m.samples.residSD, ...
+                'nTrain', 30, 'nTest', 15, 'seed', 2, 'scale', true);
+            testCase.verifyEqual(out.rmse, c * outA.rmse, 'RelTol', 0.2);
+        end
+
         function badUqTruncMethod(testCase)
-            % Fires inside the per-rep loop, so a valid split is needed.
+            % Validated up front, before any model is fit.
             testCase.verifyError( ...
                 @() testCase.runCV('nRep', 1, 'nTrain', 30, 'nTest', 15, ...
                     'seed', 1, 'uqTruncMethod', "notamethod"), ...

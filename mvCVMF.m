@@ -31,6 +31,9 @@ function out = mvCVMF(bayesModel, XH, XL, Y, Z, varargin)
 %     'coverageTarget'  Level of coverage desired (default 0.95).
 %     'idxSamples'      Which posterior samples to use (default "default").
 %     'uqTruncMethod'   "gaussian" or "empirical" (default "gaussian").
+%     'kFolds'          Number of folds for k-fold CV. If non-empty, nTrain,
+%                       nTest and nRep are ignored and every observation is
+%                       in exactly one test fold (nRep = kFolds).
 %
 %   Any additional name-value pairs are forwarded to mvBayes (including
 %   arguments to bayesModel).
@@ -47,7 +50,8 @@ opts = struct( ...
     'seed',           [], ...
     'coverageTarget', 0.95, ...
     'idxSamples',     "default", ...
-    'uqTruncMethod',  "gaussian");
+    'uqTruncMethod',  "gaussian", ...
+    'kFolds',         []);
 
 knownNames = fieldnames(opts);
 extraArgs  = {};
@@ -76,30 +80,17 @@ seed           = opts.seed;
 coverageTarget = opts.coverageTarget;
 idxSamples     = opts.idxSamples;
 uqTruncMethod  = lower(string(opts.uqTruncMethod));
+kFolds         = opts.kFolds;
+
+if ~any(uqTruncMethod == ["gaussian", "empirical"])
+    error('mvCV:badUqTruncMethod', ...
+        'uqTruncMethod must be "gaussian" or "empirical".');
+end
 
 % -------------------------------------------------------------------- Setup
 [n, ~] = size(XH);
 q      = size(Y, 2);
 alpha  = 1 - coverageTarget;
-
-if isempty(nTest)
-    if isempty(nTrain)
-        nTest  = floor(n / 2);   % half in test set
-        nTrain = n - nTest;
-    elseif nTrain >= n
-        error('mvCV:badSplit', 'Must have nTrain < size(XH, 1)');
-    else
-        nTest = n - nTrain;
-    end
-else
-    if nTest >= n
-        error('mvCV:badSplit', 'Must have nTest < size(XH, 1)');
-    elseif isempty(nTrain)
-        nTrain = n - nTest;
-    elseif nTrain + nTest > n
-        error('mvCV:badSplit', 'Must have nTrain + nTest <= n');
-    end
-end
 
 % ------------------------------------------------------------ Fold indices
 if isempty(seed)
@@ -108,15 +99,54 @@ else
     rng(seed);
 end
 
-idxTest  = cell(nRep, 1);
-idxTrain = cell(nRep, 1);
-for r = 1:nRep
-    idxTest{r} = randperm(n, nTest);
-    remaining  = setdiff(1:n, idxTest{r});
-    idxTrain{r} = remaining(randperm(numel(remaining), nTrain));
+if isempty(kFolds)
+    if isempty(nTest)
+        if isempty(nTrain)
+            nTest  = floor(n / 2);   % half in test set
+            nTrain = n - nTest;
+        elseif nTrain >= n
+            error('mvCV:badSplit', 'Must have nTrain < size(XH, 1)');
+        else
+            nTest = n - nTrain;
+        end
+    else
+        if nTest >= n
+            error('mvCV:badSplit', 'Must have nTest < size(XH, 1)');
+        elseif isempty(nTrain)
+            nTrain = n - nTest;
+        elseif nTrain + nTest > n
+            error('mvCV:badSplit', 'Must have nTrain + nTest <= n');
+        end
+    end
+
+    % nTrain is honored as given: it may be smaller than n - nTest, in which
+    % case the training set is a subsample of the non-test observations.
+    idxTest  = cell(nRep, 1);
+    idxTrain = cell(nRep, 1);
+    for r = 1:nRep
+        idxTest{r} = randperm(n, nTest);
+        remaining  = setdiff(1:n, idxTest{r});
+        idxTrain{r} = remaining(randperm(numel(remaining), nTrain));
+    end
+    nTest  = repmat(nTest,  nRep, 1);
+    nTrain = repmat(nTrain, nRep, 1);
+else
+    if kFolds < 2 || kFolds > n || kFolds ~= round(kFolds)
+        error('mvCV:badSplit', 'kFolds must be an integer in [2, size(XH, 1)]');
+    end
+    nRep = kFolds;
+    foldId = mod(0:(n-1), kFolds) + 1;   % matches R's rep_len(1:kFolds, n)
+    idxTest  = cell(nRep, 1);
+    idxTrain = cell(nRep, 1);
+    for r = 1:nRep
+        idxTest{r}  = find(foldId == r);
+        idxTrain{r} = find(foldId ~= r);
+    end
+    nTest  = cellfun(@numel, idxTest);
+    nTrain = cellfun(@numel, idxTrain);
 end
 
-rng('shuffle'); 
+rng('shuffle');
 
 % ------------------------------------------------------------------ Run CV
 rmse          = zeros(nRep, 1);
@@ -146,9 +176,10 @@ for r = 1:nRep
     predictTime(r) = toc(startPred);
 
     nSamples = size(preds, 1);
-    nPred    = nSamples * nTest;
+    nTestR   = nTest(r);
+    nPred    = nSamples * nTestR;
 
-    Yhat = reshape(median(preds, 1), [nTest, q]);
+    Yhat = reshape(median(preds, 1), [nTestR, q]);
 
     % Calculate RMSE and R-squared
     sqErr       = (Ytest - Yhat).^2;
@@ -162,31 +193,30 @@ for r = 1:nRep
             truncErrorVar = cov(fit.basisInfo.truncError);
             truncErrorMat = mvnDraw(truncErrorVar, nPred);
         case "empirical"
-            idxResample   = randi(nTrain, [nPred, 1]);
+            idxResample   = randi(nTrain(r), [nPred, 1]);
             truncErrorMat = fit.basisInfo.truncError(idxResample, :);
-        otherwise
-            error('mvCV:badUqTruncMethod', ...
-                'uqTruncMethod must be "gaussian" or "empirical".');
     end
-    preds = preds + reshape(truncErrorMat, [nSamples, nTest, q]);
+    preds = preds + reshape(truncErrorMat, [nSamples, nTestR, q]);
     clear truncErrorMat
 
     % Get regression error for UQ
     nBasis = fit.basisInfo.nBasis;
-    coefsResidError = zeros(nSamples, nTest, nBasis);
+    coefsResidError = zeros(nSamples, nTestR, nBasis);
     for k = 1:nBasis
-        residSD = repmat(fit.bmList{k}.samples.residSD(:), 1, nTest);
-        coefsResidError(:, :, k) = residSD .* randn(nSamples, nTest);
+        residSD = repmat(fit.bmList{k}.samples.residSD(:), 1, nTestR);
+        coefsResidError(:, :, k) = residSD .* randn(nSamples, nTestR);
     end
-    % (nSamples*nTest x nBasis) * (nBasis x q) -> nSamples x nTest x q
-    residError = reshape(coefsResidError, [nPred, nBasis]) * fit.basisInfo.basis;
+    % (nSamples*nTest x nBasis) * (nBasis x q) -> nSamples x nTest x q.
+    % The basis lives on the standardized scale, so undo the Y scaling.
+    residError = reshape(coefsResidError, [nPred, nBasis]) * ...
+        (fit.basisInfo.basis .* fit.basisInfo.Yscale);
     clear coefsResidError
-    preds = preds + reshape(residError, [nSamples, nTest, q]);
+    preds = preds + reshape(residError, [nSamples, nTestR, q]);
     clear residError
 
     % Calculate distance from posterior mean
-    distBound = zeros(nTest, 1);
-    for idx = 1:nTest
+    distBound = zeros(nTestR, 1);
+    for idx = 1:nTestR
         predsIdx     = reshape(preds(:, idx, :), [nSamples, q]);
         distSamples  = sqrt(mean((predsIdx - Yhat(idx, :)).^2, 2));
         distBound(idx) = mvbInternal.quantileLinear(distSamples, coverageTarget);
@@ -197,7 +227,7 @@ for r = 1:nRep
     distRatio        = distTest ./ distBound;
     coverage(r)      = mean(distRatio <= 1);
     intervalWidth(r) = exp(mean(log(distBound)));
-    energyScore(r)   = mean(energy_score(Yhat, preds));
+    energyScore(r)   = mean(energy_score(Ytest, preds));   % vs held-out data
     intervalScore(r) = intervalWidth(r) * ...
         exp(mean(log(distRatio) .* (distRatio > 1)) / alpha);
 end
@@ -214,6 +244,11 @@ out.intervalWidth  = intervalWidth;
 out.intervalScore  = intervalScore;
 out.fitTime        = fitTime;
 out.predictTime    = predictTime;
+if isempty(kFolds)
+    % Every rep shares one split size; report it as a scalar.
+    nTrain = nTrain(1);
+    nTest  = nTest(1);
+end
 out.effectiveArgs  = struct( ...
     'nTrain',         nTrain, ...
     'nTest',          nTest, ...
@@ -221,7 +256,8 @@ out.effectiveArgs  = struct( ...
     'seed',           seed, ...
     'coverageTarget', coverageTarget, ...
     'idxSamples',     idxSamples, ...
-    'uqTruncMethod',  uqTruncMethod);
+    'uqTruncMethod',  uqTruncMethod, ...
+    'kFolds',         kFolds);
 
 end
 

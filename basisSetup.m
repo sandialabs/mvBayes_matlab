@@ -150,16 +150,29 @@ classdef basisSetup
                 error('basisSetup:badBasisType', 'Un-supported basisType')
             end
 
+            % Number of basis vectors actually available. varExplained may
+            % carry an extra entry describing the variance left in the
+            % truncation (custom bases), so it can overstate this.
+            nBasisAvailable = min(size(basis,1), size(coefs,2));
+
             obj.propVarCumSum = cumsum(obj.varExplained) / sum(obj.varExplained);
             if isnan(nBasis)
                 % Smallest number of components explaining at least
                 % propVarExplained of the variance.
-                nBasis = find(obj.propVarCumSum > propVarExplained, 1, 'first');
+                nBasis = find(obj.propVarCumSum >= propVarExplained, 1, 'first');
                 if isempty(nBasis)
-                    nBasis = numel(obj.propVarCumSum);
+                    % propVarExplained not reachable (e.g. 1 with rounding)
+                    nBasis = nBasisAvailable;
                 end
+                nBasis = min(nBasis, nBasisAvailable);
+            elseif nBasis > nBasisAvailable
+                warning('basisSetup:nBasisTooLarge', ...
+                    ['User-specified nBasis is larger than the %d available ' ...
+                    'basis vectors. Setting nBasis=%d.'], ...
+                    nBasisAvailable, nBasisAvailable);
+                nBasis = nBasisAvailable;
             end
-            obj.nBasis = min(nBasis, size(basis,1));
+            obj.nBasis = nBasis;
 
             obj.propVarExplained = obj.propVarCumSum(obj.nBasis);
             obj.basis = basis(1:obj.nBasis,:);
