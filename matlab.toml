@@ -26,5 +26,5 @@ description = "An matlab implementation of the multivariate Bayesian regression 
 display-name = "mvBayes"
 summary = "An matlab implementation of the multivariate Bayesian regression (mvBayes) framework. "
 package-root = "/"
-version = "1.0.2"
+version = "1.1.0"
 id = "68003cf3-ab2b-480b-a911-796508b7709e"
