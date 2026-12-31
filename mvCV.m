@@ -28,6 +28,12 @@ function out = mvCV(bayesModel, X, Y, varargin)
 %                       nTest and nRep are ignored and every observation is
 %                       in exactly one test fold (nRep = kFolds).
 %
+%     'warpData'        fdawarp object that has aligned Y'. If supplied,
+%                       mvBayesElastic is used instead of mvBayes, and all
+%                       metrics refer to joint [aligned function, C*warping]
+%                       vectors. The alignment is not redone in each fold, so
+%                       its template has seen the test functions.
+%
 %   Any additional name-value pairs are forwarded to mvBayes (including
 %   arguments to bayesModel).
 %
@@ -44,7 +50,8 @@ opts = struct( ...
     'coverageTarget', 0.95, ...
     'idxSamples',     "default", ...
     'uqTruncMethod',  "gaussian", ...
-    'kFolds',         []);
+    'kFolds',         [], ...
+    'warpData',       []);
 
 knownNames = fieldnames(opts);
 extraArgs  = {};
@@ -74,6 +81,7 @@ coverageTarget = opts.coverageTarget;
 idxSamples     = opts.idxSamples;
 uqTruncMethod  = lower(string(opts.uqTruncMethod));
 kFolds         = opts.kFolds;
+warpData       = opts.warpData;
 
 if ~any(uqTruncMethod == ["gaussian", "empirical"])
     error('mvCV:badUqTruncMethod', ...
@@ -160,8 +168,21 @@ for r = 1:nRep
 
     % Fit model
     startFit = tic;
-    fit = mvBayes(bayesModel, Xtrain, Ytrain, extraArgs{:});
+    if isempty(warpData)
+        fit = mvBayes(bayesModel, Xtrain, Ytrain, extraArgs{:});
+    else
+        fit = mvBayesElastic(bayesModel, Xtrain, Ytrain, ...
+            'warpData', subsetWarpData(warpData, idxTrain{r}), extraArgs{:});
+    end
     fitTime(r) = toc(startFit);
+
+    if ~isempty(warpData)
+        % Score in the space the model predicts
+        Ytrain = fit.basisInfo.Y;
+        warpTest = subsetWarpData(warpData, idxTest{r});
+        Ytest = fit.basisInfo.toJoint(warpTest.fn, warpTest.qn, warpTest.gam);
+        q = size(Ytest, 2);
+    end
 
     % Predict: preds is nSamples x nTest x q
     startPred = tic;
@@ -252,6 +273,16 @@ out.effectiveArgs  = struct( ...
     'uqTruncMethod',  uqTruncMethod, ...
     'kFolds',         kFolds);
 
+end
+
+% =========================================================================
+function warpData = subsetWarpData(warpData, idx)
+%SUBSETWARPDATA Keep only the functions idx of an aligned fdawarp object.
+for name = ["f", "fn", "qn", "q0", "gam"]
+    if ~isempty(warpData.(name))
+        warpData.(name) = warpData.(name)(:, idx);
+    end
+end
 end
 
 % =========================================================================

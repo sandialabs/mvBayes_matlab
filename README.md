@@ -28,6 +28,27 @@ A MATLAB implementation of the multivariate Bayesian regression (mvBayes) framew
 | `"custom"`   | a basis you supply via `customBasis` (k x nMV)                | orthonormalized if it is not already |
 | `"pns"`      | principal nested spheres                                      | requires fdasrvf |
 
+### Elastic (joint amplitude and phase) bases
+
+`mvBayesElastic` models functions that vary in both height and timing, using
+principal components of the aligned functions and warping functions jointly
+(requires fdasrvf):
+
+```matlab
+warpData = fdawarp(Y', time);
+warpData = warpData.time_warping();
+fit = mvBayesElastic(@bass, X, Y, 'warpData', warpData);
+
+pred = fit.predict(Xtest, 'idxSamples', 'final');       % 1 x nTest x nMV
+Yhat = fit.basisInfo.toFunctions(squeeze(pred));        % nTest x M
+```
+
+`basisType` is `"jfpcah"` (default, log-derivative transform of the warping
+functions) or `"jfpca"` (shooting vectors). `predict` returns joint
+`[aligned function, C*warping]` vectors; `toFunctions` maps them to functions on
+the original time scale. `mvSobol` computes indices for those functions. Pass
+`'warpData'` to `mvCV` to cross-validate an elastic model.
+
 ### Parallel fitting
 
 Pass `nCores` to fit the independent component models in parallel:
@@ -53,10 +74,11 @@ basis works either way.
 `nCores > 1` requires the Parallel Computing Toolbox; without it, fitting runs
 serially.
 
-Two optional features require external packages on the MATLAB path:
+Three optional features require external packages on the MATLAB path:
 
 * `basisType="pns"` requires [fdasrvf_MATLAB](https://github.com/jdtuck/fdasrvf_MATLAB)
   (`fastpns`, `fastPNSe2s`, `PNSs2e`).
+* `mvBayesElastic` requires fdasrvf_MATLAB as well (`fdawarp`).
 * Closed-form Sobol' indices for BASS models require
   [bass_matlab](https://github.com/sandialabs/bass_matlab) (`BassBasis`,
   `sobolBasis`). Without it, `mvSobol` falls back to Monte Carlo.
@@ -89,6 +111,7 @@ The remaining test classes cover the rest of the package:
 | `SamplesTest.m`     | the `bayesModelSamples` dynamic container |
 | `MvBayesTest.m`     | the `mvBayes` pipeline end-to-end (fit, predict, `mvSobol`) |
 | `MvCVTest.m`        | the `mvCV` cross-validation driver |
+| `ElasticTest.m`     | `basisSetupElastic`, `mvBayesElastic`, elastic `mvCV` (skipped without fdasrvf) |
 
 The `mvBayes`/`mvCV` tests use a lightweight mock model,
 `tests/mocks/MockBayesModel.m`, so the full pipeline runs without an external

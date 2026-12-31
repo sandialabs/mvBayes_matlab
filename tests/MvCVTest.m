@@ -150,12 +150,15 @@ classdef MvCVTest < matlab.unittest.TestCase
 
         function residErrorUsesYscale(testCase)
             % With scale=true, interval width must track the response scale.
-            outA = testCase.runCV('nTrain', 30, 'nTest', 15, 'seed', 2, 'scale', true);
-            c = 1000;
-            out = mvCV(testCase.model, testCase.X, c * testCase.Y, ...
-                'nBasis', testCase.nBasis, ...
+            % Noise keeps the error above rounding level.
+            rng(12);
+            Yn = testCase.Y + 0.1*randn(size(testCase.Y));
+            args = {'nBasis', testCase.nBasis, ...
                 'residSDExtract', @(m) m.samples.residSD, ...
-                'nTrain', 30, 'nTest', 15, 'seed', 2, 'scale', true);
+                'nTrain', 30, 'nTest', 15, 'seed', 2, 'scale', true};
+            c = 1000;
+            outA = mvCV(testCase.model, testCase.X, Yn, args{:});
+            out = mvCV(testCase.model, testCase.X, c * Yn, args{:});
             testCase.verifyEqual(out.rmse, c * outA.rmse, 'RelTol', 0.2);
         end
 

@@ -31,6 +31,17 @@ jobs:
           products: >
             Curve_Fitting_Toolbox
             Statistics_and_Machine_Learning_Toolbox
+      - name: Install fdasrvf   # for the elastic and PNS tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A toolbox is a zip file. One installed with installToolbox is not on
+        # the path of the MATLAB session that runs the build.
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download --repo jdtuck/fdasrvf_MATLAB --pattern fdasrvf-ubuntu-latest.mltbx
+          unzip -q fdasrvf-ubuntu-latest.mltbx -d fdasrvf
+          dirs=$(find "$RUNNER_TEMP/fdasrvf/fsroot" -type d -not -path '*/armadillo_cpp*' -not -path '*/tests*' | paste -sd: -)
+          echo "MATLABPATH=$dirs" >> "$GITHUB_ENV"
       - name: Run build
         uses: matlab-actions/run-build@v3
       - name: Upload artifact
