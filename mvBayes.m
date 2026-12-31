@@ -33,6 +33,7 @@ classdef mvBayes
                 options.samplesExtract = []
                 options.idxSamplesArg = "idxSamples"
                 options.thresh = 1e-15
+                options.basisInfo = []   % prebuilt basis, used by subclasses
             end
 
             obj.X = X;
@@ -43,9 +44,13 @@ classdef mvBayes
             obj.idxSamplesArg = options.idxSamplesArg;
             obj.samplesExtract = options.samplesExtract;
 
-            obj.basisInfo = basisSetup(Y, options.basisType, options.customBasis, ...
-                options.nBasis, options.propVarExplained, options.center, ...
-                options.scale, options.thresh);
+            if isempty(options.basisInfo)
+                obj.basisInfo = basisSetup(Y, options.basisType, options.customBasis, ...
+                    options.nBasis, options.propVarExplained, options.center, ...
+                    options.scale, options.thresh);
+            else
+                obj.basisInfo = options.basisInfo;
+            end
 
             obj = obj.fit(options.nCores);
 
@@ -472,7 +477,10 @@ classdef mvBayes
 
             p = size(obj.X,2);
 
-            if strcmpi(obj.basisInfo.basisType, "pns") && isnan(nMC)
+            % The closed form needs a response that is linear in the coefficients
+            isNonlinear = strcmpi(obj.basisInfo.basisType, "pns") || ...
+                isa(obj.basisInfo, 'basisSetupElastic');
+            if isNonlinear && isnan(nMC)
                 nMC = 2^12;
             end
 
@@ -539,7 +547,8 @@ classdef mvBayes
 
                 % evaluate model at those param values
                 saltelliMC = obj.predict(saltelliSequence, 'idxSamples', idxSamples);
-                nUse = size(saltelliMC, 1);
+                saltelliMC = obj.transformSaltelliMC(saltelliMC);
+                [nUse, ~, nMVout] = size(saltelliMC);
 
                 % transform the samples (center each posterior sample over the
                 % Monte Carlo dimension)
@@ -550,11 +559,11 @@ classdef mvBayes
                 modB = saltelliMC(:, (nMC+1):(2*nMC), :);
 
                 % Normalize by N (not N-1) to match numpy's np.var default.
-                varTot = reshape(var(saltelliMC, 1, 2), nUse, obj.basisInfo.nMV);
+                varTot = reshape(var(saltelliMC, 1, 2), nUse, nMVout);
 
-                firstOrder = zeros(nUse, p, obj.basisInfo.nMV);
+                firstOrder = zeros(nUse, p, nMVout);
                 if totalSobol
-                    totalOrder = zeros(nUse, p, obj.basisInfo.nMV);
+                    totalOrder = zeros(nUse, p, nMVout);
                 else
                     totalOrder = [];
                 end
@@ -573,9 +582,14 @@ classdef mvBayes
             obj.firstOrderSobol = firstOrder;
             obj.totalOrderSobol = totalOrder;
 
-            sumFirst = sum(reshape(mean(firstOrder, 1), p, obj.basisInfo.nMV), 1);
+            sumFirst = sum(reshape(mean(firstOrder, 1), p, []), 1);
             obj.varTotal = max([varTot; sumFirst], [], 1);
 
+        end
+
+        function saltelliMC = transformSaltelliMC(~, saltelliMC)
+            %TRANSFORMSALTELLIMC Hook for subclasses: map predictions
+            %   (nSamples x N x nMV) to the space Sobol' indices are computed in.
         end
 
         function plotSobol(obj, options)

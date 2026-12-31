@@ -31,6 +31,17 @@ jobs:
           products: >
             Curve_Fitting_Toolbox
             Statistics_and_Machine_Learning_Toolbox
+      - name: Download fdasrvf   # for the elastic and PNS tests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release download --repo jdtuck/fdasrvf_MATLAB
+          --pattern fdasrvf-ubuntu-latest.mltbx
+          --output ${{ runner.temp }}/fdasrvf.mltbx
+      - name: Install fdasrvf
+        uses: matlab-actions/run-command@v3
+        with:
+          command: matlab.addons.toolbox.installToolbox("${{ runner.temp }}/fdasrvf.mltbx", true)
       - name: Run build
         uses: matlab-actions/run-build@v3
       - name: Upload artifact
