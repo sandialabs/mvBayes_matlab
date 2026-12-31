@@ -1,7 +1,7 @@
 classdef ScoringTest < matlab.unittest.TestCase
     %SCORINGTEST Unit tests for the scoring and linear-algebra utilities.
     %
-    %   Covers crps, energy_score, compute_r2, compute_r2_field, orthogonalize
+    %   Covers crps, energy_score, extremalDepth, extdepthCoverage, compute_r2, compute_r2_field, orthogonalize
     %   and isOrthogonal. These functions have no external dependencies, so they
     %   are checked against directly-computed reference values and mathematical
     %   identities.
@@ -92,6 +92,49 @@ classdef ScoringTest < matlab.unittest.TestCase
             end
             testCase.verifyEqual(energy_score(obs, ensemble), zeros(N,1), ...
                 'AbsTol', testCase.Tol);
+        end
+
+        % ------------------------------------------------- extremal depth ----
+        function extremalDepthOrdersNestedCurves(testCase)
+            % Constant curves: outermost pair least deep, middle one deepest
+            x = repmat((-2:2)', 1, 4);
+            expected = [2 4 5 4 2]' / 5;
+            testCase.verifyEqual(extremalDepth(x), expected);
+            testCase.verifyEqual(extremalDepth(x(:,1)), expected);
+        end
+
+        function extremalDepthComparesFullDistribution(testCase)
+            % Rows 1, 2 and 5 are each most extreme at one point, so only the
+            % higher depth levels separate them
+            x = [5 3 1 2 4; 3 5 1 2 4; 3 2 1 4 5]';
+            testCase.verifyEqual(extremalDepth(x), [4 3 1 5 2]' / 5);
+        end
+
+        function extremalDepthTiesAndRowOrder(testCase)
+            rng(1);
+            x = randn(50, 8);
+            x(2,:) = x(1,:);
+            d = extremalDepth(x);
+            testCase.verifyEqual(d(1), d(2));
+            perm = randperm(50);
+            testCase.verifyEqual(extremalDepth(x(perm,:)), d(perm));
+            testCase.verifyEqual(extremalDepth(repmat(x(1,:), 5, 1)), ones(5,1));
+            testCase.verifyEqual(extremalDepth(x(1,:)), 1);
+        end
+
+        function extremalDepthRejectsMissing(testCase)
+            testCase.verifyError(@() extremalDepth([1 2; nan 3]), ...
+                'extremalDepth:missingValues');
+        end
+
+        function extdepthCoverageDropsExtremeCurves(testCase)
+            % 21 constant curves at -10..10; alpha = 0.1 drops the outer pair
+            ensemble = repmat((-10:10)', [1 2 3]);
+            out = extdepthCoverage([0 0 0; 0 9.5 0], ensemble, 0.1);
+            testCase.verifyEqual(out.lower, -9*ones(2,3));
+            testCase.verifyEqual(out.upper, 9*ones(2,3));
+            testCase.verifyEqual(out.coverage, 0.5);
+            testCase.verifyEqual(out.intervalWidths, [18; 18]);
         end
 
         % --------------------------------------------------- compute_r2 ----

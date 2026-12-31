@@ -49,6 +49,19 @@ functions) or `"jfpca"` (shooting vectors). `predict` returns joint
 the original time scale. `mvSobol` computes indices for those functions. Pass
 `'warpData'` to `mvCV` to cross-validate an elastic model.
 
+### Cross-validation
+
+`mvCV` (and `mvCVMF` for multi-fidelity models) reports out-of-sample RMSE,
+R-squared, CRPS, energy score, and interval coverage, width and score:
+
+```matlab
+out = mvCV(@bass, X, Y, 'kFolds', 5, 'intervalType', 'extdepth');
+```
+
+`intervalType` is `"euclidean"` (default, distance from the posterior median) or
+`"extdepth"` (simultaneous central region given by extremal depth). `crps` is the
+pointwise CRPS averaged over responses; `energyScore` is the multivariate score.
+
 ### Parallel fitting
 
 Pass `nCores` to fit the independent component models in parallel:
@@ -65,7 +78,8 @@ leave it at 1 unless `bayesModel`'s own `predict` is single-threaded.
 ### Dependencies
 
 Core functionality requires the Statistics and Machine Learning Toolbox
-(`sobolset`, `scramble` for Sobol' sampling).
+(`sobolset`, `scramble` for Sobol' sampling; `pdist2`, `tiedrank` for
+cross-validation metrics).
 
 `basisType="bspline"` uses `spcol` from the Curve Fitting Toolbox. Without that
 toolbox it falls back to an equivalent Cox-de Boor recursion, so the B-spline
@@ -106,11 +120,11 @@ The remaining test classes cover the rest of the package:
 
 | test class          | covers |
 |---------------------|--------|
-| `ScoringTest.m`     | `crps`, `energy_score`, `compute_r2`, `compute_r2_field`, `orthogonalize`, `isOrthogonal` |
+| `ScoringTest.m`     | `crps`, `energy_score`, `extremalDepth`, `extdepthCoverage`, `compute_r2`, `compute_r2_field`, `orthogonalize`, `isOrthogonal` |
 | `InternalTest.m`    | the `mvbInternal` static helpers |
 | `SamplesTest.m`     | the `bayesModelSamples` dynamic container |
 | `MvBayesTest.m`     | the `mvBayes` pipeline end-to-end (fit, predict, `mvSobol`) |
-| `MvCVTest.m`        | the `mvCV` cross-validation driver |
+| `MvCVTest.m`        | the `mvCV` and `mvCVMF` cross-validation drivers |
 | `ElasticTest.m`     | `basisSetupElastic`, `mvBayesElastic`, elastic `mvCV` (skipped without fdasrvf) |
 
 The `mvBayes`/`mvCV` tests use a lightweight mock model,

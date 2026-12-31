@@ -57,14 +57,13 @@ classdef MvCVTest < matlab.unittest.TestCase
                     sprintf('missing field %s', fields{i}));
             end
             % Per-rep vectors are nRep x 1 and finite.
-            for f = {'rmse','rSquared','coverage','energyScore','intervalWidth', ...
+            for f = {'rmse','rSquared','coverage','energyScore','crps','intervalWidth', ...
                     'intervalScore','fitTime','predictTime'}
                 testCase.verifySize(out.(f{1}), [nRep 1], ...
                     sprintf('size of %s', f{1}));
             end
             testCase.verifyTrue(all(isfinite(out.rmse)));
-            % crps is an alias of energyScore.
-            testCase.verifyEqual(out.crps, out.energyScore);
+            testCase.verifyTrue(all(isfinite(out.crps) & out.crps > 0));
             % effectiveArgs echoes the resolved split.
             testCase.verifyEqual(out.effectiveArgs.nTrain, 30);
             testCase.verifyEqual(out.effectiveArgs.nTest, 15);
@@ -95,6 +94,42 @@ classdef MvCVTest < matlab.unittest.TestCase
             out = testCase.runCV('nRep', 1, 'nTrain', 30, 'nTest', 15, ...
                 'seed', 5, 'uqTruncMethod', "gaussian");
             testCase.verifyEqual(out.effectiveArgs.uqTruncMethod, "gaussian");
+        end
+
+        function extdepthIntervalRuns(testCase)
+            out = testCase.runCV('nRep', 2, 'nTrain', 30, 'nTest', 15, ...
+                'seed', 5, 'nBasis', 2, 'intervalType', "extdepth");
+            testCase.verifyEqual(out.effectiveArgs.intervalType, "extdepth");
+            testCase.verifyTrue(all(out.coverage >= 0 & out.coverage <= 1));
+            testCase.verifyTrue(all(out.intervalWidth > 0));
+            testCase.verifyTrue(all(isfinite(out.intervalScore)));
+        end
+
+        function multiFidelityCVRuns(testCase)
+            testCase.assumeTrue(exist('pdist2', 'file') > 0, ...
+                'Statistics and Machine Learning Toolbox (pdist2) not available.');
+            for type = ["euclidean", "extdepth"]
+                out = mvCVMF(testCase.model, testCase.X, testCase.X, ...
+                    testCase.Y, 0.9*testCase.Y, 'nTrain', 30, 'nTest', 15, ...
+                    'seed', 5, 'intervalType', type);
+                testCase.verifyTrue(isfinite(out.crps));
+                testCase.verifyTrue(isfinite(out.coverage));
+            end
+        end
+
+        function multiFidelityResidErrorUsesBothModels(testCase)
+            testCase.assumeTrue(exist('pdist2', 'file') > 0, ...
+                'Statistics and Machine Learning Toolbox (pdist2) not available.');
+            % Unit residual SD in both models dominates all other error, so
+            % each of the K coefficients has error variance 2.
+            model = @(Xin, yin) MockBayesModel(Xin, yin, 1000);
+            Z = 0.9*testCase.Y;
+            out = mvCVMF(model, testCase.X, testCase.X, testCase.Y, Z, ...
+                'nTrain', 30, 'nTest', 15, 'seed', 5, ...
+                'residSDExtract', @(m) ones(1000, 1));
+            K = basisSetupMF(testCase.Y, Z).nBasis;
+            expected = sqrt(2 * chi2inv(0.95, K) / size(testCase.Y, 2));
+            testCase.verifyEqual(out.intervalWidth, expected, 'RelTol', 0.1);
         end
 
         % ------------------------------------------------------- error paths ----
@@ -160,6 +195,13 @@ classdef MvCVTest < matlab.unittest.TestCase
             outA = mvCV(testCase.model, testCase.X, Yn, args{:});
             out = mvCV(testCase.model, testCase.X, c * Yn, args{:});
             testCase.verifyEqual(out.rmse, c * outA.rmse, 'RelTol', 0.2);
+        end
+
+        function badIntervalType(testCase)
+            testCase.verifyError( ...
+                @() mvCV(testCase.model, testCase.X, testCase.Y, ...
+                    'intervalType', "notatype"), ...
+                'mvCV:badIntervalType');
         end
 
         function badUqTruncMethod(testCase)

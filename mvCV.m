@@ -24,6 +24,11 @@ function out = mvCV(bayesModel, X, Y, varargin)
 %     'coverageTarget'  Level of coverage desired (default 0.95).
 %     'idxSamples'      Which posterior samples to use (default "default").
 %     'uqTruncMethod'   "gaussian" or "empirical" (default "gaussian").
+%     'intervalType'    Type of prediction interval used for coverage,
+%                       intervalWidth and intervalScore. "euclidean" (default)
+%                       uses the Euclidean distance from the posterior median;
+%                       "extdepth" uses the simultaneous central region given by
+%                       extremal depth (Narisetty and Nair, 2016).
 %     'kFolds'          Number of folds for k-fold CV. If non-empty, nTrain,
 %                       nTest and nRep are ignored and every observation is
 %                       in exactly one test fold (nRep = kFolds).
@@ -39,7 +44,9 @@ function out = mvCV(bayesModel, X, Y, varargin)
 %
 %   Output:
 %     out   Struct containing the out-of-sample RMSE for each replication,
-%           fitting and prediction times, and other metrics.
+%           fitting and prediction times, and other metrics. crps is the
+%           pointwise CRPS averaged over responses and test observations;
+%           energyScore is its multivariate generalization.
 
 % ---------------------------------------------------------------- Parse args
 opts = struct( ...
@@ -50,6 +57,7 @@ opts = struct( ...
     'coverageTarget', 0.95, ...
     'idxSamples',     "default", ...
     'uqTruncMethod',  "gaussian", ...
+    'intervalType',   "euclidean", ...
     'kFolds',         [], ...
     'warpData',       []);
 
@@ -80,12 +88,17 @@ seed           = opts.seed;
 coverageTarget = opts.coverageTarget;
 idxSamples     = opts.idxSamples;
 uqTruncMethod  = lower(string(opts.uqTruncMethod));
+intervalType   = lower(string(opts.intervalType));
 kFolds         = opts.kFolds;
 warpData       = opts.warpData;
 
 if ~any(uqTruncMethod == ["gaussian", "empirical"])
     error('mvCV:badUqTruncMethod', ...
         'uqTruncMethod must be "gaussian" or "empirical".');
+end
+if ~any(intervalType == ["euclidean", "extdepth"])
+    error('mvCV:badIntervalType', ...
+        'intervalType must be "euclidean" or "extdepth".');
 end
 
 % -------------------------------------------------------------------- Setup
@@ -155,6 +168,7 @@ rSquared      = zeros(nRep, 1);
 coverage      = zeros(nRep, 1);
 intervalWidth = zeros(nRep, 1);
 energyScore   = zeros(nRep, 1);   % multivariate CRPS (energy score)
+crpsMean      = zeros(nRep, 1);   % pointwise CRPS
 intervalScore = zeros(nRep, 1);
 fitTime       = zeros(nRep, 1);
 predictTime   = zeros(nRep, 1);
@@ -228,20 +242,36 @@ for r = 1:nRep
     preds = preds + reshape(residError, [nSamples, nTestR, q]);
     clear residError
 
-    % Calculate distance from posterior mean
-    distBound = zeros(nTestR, 1);
+    % Score the predictive distribution against held-out data
+    energyScore(r) = mean(energy_score(Ytest, preds));
+    crpsObs = zeros(nTestR, 1);
     for idx = 1:nTestR
-        predsIdx     = reshape(preds(:, idx, :), [nSamples, q]);
-        distSamples  = sqrt(mean((predsIdx - Yhat(idx, :)).^2, 2));
-        distBound(idx) = mvbInternal.quantileLinear(distSamples, coverageTarget);
+        predsIdx = reshape(preds(:, idx, :), [nSamples, q]);
+        crpsObs(idx) = mean(crps(Ytest(idx, :), predsIdx'));
     end
-    distTest = sqrt(mean((Ytest - Yhat).^2, 2));
+    crpsMean(r) = mean(crpsObs);
 
-    % Calculate UQ metrics
-    distRatio        = distTest ./ distBound;
-    coverage(r)      = mean(distRatio <= 1);
-    intervalWidth(r) = exp(mean(log(distBound)));
-    energyScore(r)   = mean(energy_score(Ytest, preds));   % vs held-out data
+    % Prediction intervals: distRatio > 1 where the interval misses Ytest
+    switch intervalType
+        case "euclidean"
+            % Distance from posterior median
+            distBound = zeros(nTestR, 1);
+            for idx = 1:nTestR
+                predsIdx    = reshape(preds(:, idx, :), [nSamples, q]);
+                distSamples = sqrt(mean((predsIdx - Yhat(idx, :)).^2, 2));
+                distBound(idx) = mvbInternal.quantileLinear(distSamples, coverageTarget);
+            end
+            distRatio        = sqrt(mean((Ytest - Yhat).^2, 2)) ./ distBound;
+            coverage(r)      = mean(distRatio <= 1);
+            intervalWidth(r) = exp(mean(log(distBound)));
+        case "extdepth"
+            region           = extdepthCoverage(Ytest, preds, alpha);
+            coverage(r)      = region.coverage;
+            intervalWidth(r) = exp(mean(log(region.intervalWidths)));
+            regionCenter     = (region.lower + region.upper) / 2;
+            halfWidth        = max((region.upper - region.lower) / 2, eps);
+            distRatio        = max(abs(Ytest - regionCenter) ./ halfWidth, [], 2);
+    end
     intervalScore(r) = intervalWidth(r) * ...
         exp(mean(log(distRatio) .* (distRatio > 1)) / alpha);
 end
@@ -253,7 +283,7 @@ out.rSquared       = rSquared;
 out.coverageTarget = coverageTarget;
 out.coverage       = coverage;
 out.energyScore    = energyScore;
-out.crps           = energyScore;   % retained for backwards compatibility
+out.crps           = crpsMean;
 out.intervalWidth  = intervalWidth;
 out.intervalScore  = intervalScore;
 out.fitTime        = fitTime;
@@ -271,6 +301,7 @@ out.effectiveArgs  = struct( ...
     'coverageTarget', coverageTarget, ...
     'idxSamples',     idxSamples, ...
     'uqTruncMethod',  uqTruncMethod, ...
+    'intervalType',   intervalType, ...
     'kFolds',         kFolds);
 
 end
