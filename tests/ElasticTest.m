@@ -18,7 +18,7 @@ classdef ElasticTest < matlab.unittest.TestCase
     end
 
     methods (TestClassSetup)
-        function addPaths(testCase)
+        function buildData(testCase)
             here = fileparts(mfilename('fullpath'));
             testCase.applyFixture( ...
                 matlab.unittest.fixtures.PathFixture(fileparts(here)));
@@ -26,9 +26,7 @@ classdef ElasticTest < matlab.unittest.TestCase
                 matlab.unittest.fixtures.PathFixture(fullfile(here, 'mocks')));
             testCase.assumeTrue(exist('fdawarp', 'class') > 0, ...
                 'fdasrvf_MATLAB not available.');
-        end
 
-        function buildData(testCase)
             % Bumps whose height and location depend on the inputs
             rng(1);
             n = 30; M = 60;
