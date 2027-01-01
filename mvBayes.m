@@ -204,7 +204,7 @@ classdef mvBayes
             if (ischar(idxSamples) || isstring(idxSamples)) && strcmpi(idxSamples, 'default')
                 args = {};
             else
-                args = mvbInternal.idxSamplesArgs(obj.bmList{1}, idxSamplesArg, idxSamples);
+                args = mvbInternal.idxSamplesArgs(obj.bmList{1}, idxSamplesArg, idxSamples, Xtest);
             end
             % In almost all cases use nCores=1 here, to avoid competing with
             % parallelism inside bayesModel's own predict method.
