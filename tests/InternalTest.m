@@ -59,6 +59,41 @@ classdef InternalTest < matlab.unittest.TestCase
             testCase.verifySize(out, [1 3]);
         end
 
+        % --------------------------------------------------- idxSamplesArgs ----
+        function idxSamplesByPositionAndByName(testCase)
+            X = (1:12)'/12;
+            Y = [sin(X), cos(X), X];
+            p = PositionalModel(X, Y(:,1));
+            v = NameValueModel(X, Y(:,1));
+            testCase.verifyEqual(mvbInternal.idxSamplesArgs(p, 'idx', 3), {3});
+            testCase.verifyEqual(mvbInternal.idxSamplesArgs(v, 'idx', 3), {'idx', 3});
+            testCase.verifyEqual(mvbInternal.idxSamplesArgs(v, 'nope', 3), {});
+
+            % both through mvBayes, one sample and several
+            [~, fp] = evalc('mvBayes(@PositionalModel, X, Y, ''idxSamplesArg'', ''idx'')');
+            [~, fv] = evalc('mvBayes(@NameValueModel, X, Y, ''idxSamplesArg'', ''idx'')');
+            all_ = fp.predict(X(1:4));
+            testCase.verifySize(all_, [30 4 3]);
+            for idx = {7, [2 5 30]}
+                testCase.verifyEqual(fp.predict(X(1:4), 'idxSamples', idx{1}), ...
+                    all_(idx{1}, :, :), 'AbsTol', testCase.Tol);
+                testCase.verifyEqual(fv.predict(X(1:4), 'idxSamples', idx{1}), ...
+                    all_(idx{1}, :, :), 'AbsTol', testCase.Tol);
+            end
+        end
+
+        function idxSamplesWithoutTheKind(testCase)
+            % What a release gets that does not say how an argument is passed
+            X = (1:12)'/12;
+            testCase.verifyFalse(mvbInternal.takesNameValue( ...
+                PositionalModel(X, X), 'idx', 3, X(1)));
+            testCase.verifyTrue(mvbInternal.takesNameValue( ...
+                NameValueModel(X, X), 'idx', 3, X(1)));
+            % an error of another kind does not decide it
+            testCase.verifyTrue(mvbInternal.takesNameValue( ...
+                NameValueModel(X, X), 'idx', 99, X(1)));
+        end
+
         % ------------------------------------------------------ isModelParam ----
         function isModelParamTrueForScalarsAndVectors(testCase)
             testCase.verifyTrue(mvbInternal.isModelParam(3.14));

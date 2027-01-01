@@ -22,7 +22,9 @@ classdef mvbInternal
 
         function kinds = methodInputKinds(objIn, methodName)
             %METHODINPUTKINDS Argument kinds ("required"/"optional"/"namevalue")
-            %   when the MATLAB release exposes them; {} otherwise.
+            %   when the MATLAB release exposes them; {} otherwise. Releases
+            %   differ in the property that says so: Kind, or NameValue and
+            %   Required.
             kinds = {};
             try
                 mc = metaclass(objIn);
@@ -33,18 +35,28 @@ classdef mvbInternal
                 inputs = m.Signature.Inputs;
                 kinds = cell(1, numel(inputs));
                 for i = 1:numel(inputs)
-                    kinds{i} = char(string(inputs(i).Kind));
+                    if isprop(inputs(i), 'Kind')
+                        kinds{i} = char(string(inputs(i).Kind));
+                    elseif inputs(i).NameValue
+                        kinds{i} = 'namevalue';
+                    elseif inputs(i).Required
+                        kinds{i} = 'required';
+                    else
+                        kinds{i} = 'optional';
+                    end
                 end
             catch
                 kinds = {};
             end
         end
 
-        function args = idxSamplesArgs(bm, argName, idxSamples)
+        function args = idxSamplesArgs(bm, argName, idxSamples, Xtest)
             %IDXSAMPLESARGS Trailing arguments of bm.predict(Xtest, ...) that
             %   pass idxSamples, honoring whether the target argument is
             %   positional or name-value. (BASS's predict, for instance, takes
-            %   mcmc_use positionally.)
+            %   mcmc_use positionally.) If this release does not expose the
+            %   kind of the argument and Xtest is given, both are tried on the
+            %   first row of Xtest, name-value first.
             argName = char(argName);
             names = mvbInternal.methodInputNames(bm, 'predict');
             kinds = mvbInternal.methodInputKinds(bm, 'predict');
@@ -58,6 +70,8 @@ classdef mvbInternal
             isNameValue = true;   % fall back to name-value if the kind is unknown
             if ~isempty(kinds) && pos <= numel(kinds) && ~isempty(kinds{pos})
                 isNameValue = strcmpi(kinds{pos}, 'namevalue');
+            elseif nargin > 3 && ~isempty(Xtest)
+                isNameValue = mvbInternal.takesNameValue(bm, argName, idxSamples(1), Xtest(1,:));
             end
 
             if isNameValue
@@ -73,6 +87,21 @@ classdef mvbInternal
                          'method, or expose the argument as a name-value pair.'], argName);
                 end
                 args = {idxSamples};
+            end
+        end
+
+        function tf = takesNameValue(bm, argName, idxSample, x)
+            %TAKESNAMEVALUE False if bm.predict(x, argName, idxSample) fails
+            %   because of its arguments. Any other error is left for the
+            %   prediction itself to raise.
+            tf = true;
+            try
+                bm.predict(x, argName, idxSample);
+            catch ME
+                if any(strcmp(ME.identifier, {'MATLAB:TooManyInputs', 'MATLAB:maxrhs'})) ...
+                        || startsWith(ME.identifier, 'MATLAB:functionValidation:')
+                    tf = false;
+                end
             end
         end
 
