@@ -148,6 +148,15 @@ classdef basisSetupElastic < basisSetup
             end
         end
     end
+
+    methods (Static)
+        function Y = warpBack(F, W, time)
+            %WARPBACK Functions on the original time scale from aligned
+            %   functions F and log-derivatives W of their warping functions,
+            %   by row. This is toFunctions for "jfpcah" without srvf.
+            Y = undoWarp(F, exp(W - max(W, [], 2)), time);
+        end
+    end
 end
 
 % =========================================================================
@@ -180,7 +189,6 @@ function Y = fromBlocks(map, F, W)
 %FROMBLOCKS Inverse of toBlocks, followed by undoing the alignment.
 t = map.time;
 M = numel(t);
-n = size(F, 1);
 
 if map.srvf
     q = F(:, 1:M);
@@ -198,14 +206,20 @@ else
     vNorm = sqrt(trapz(linspace(0, 1, M), W.^2, 2));
     slope = (cos(vNorm) .* map.muPsi + sin(vNorm) ./ max(vNorm, eps) .* W).^2;
 end
+Y = undoWarp(fn, slope, t);
+end
+
+function Y = undoWarp(fn, slope, t)
+%UNDOWARP Functions whose aligned versions are fn, from the slopes of their
+%   warping functions up to a constant.
 % Keep the warping functions strictly increasing, so they can be inverted
 slope = max(slope, 1e-8 * max(slope, [], 2));
 gam = cumtrapz(slope, 2);
 gam = gam ./ gam(:, end);
 
 % fn(s) = f(gam(s)), so f is fn interpolated from the points gam(s)
-Y = zeros(n, M);
-for i = 1:n
+Y = zeros(size(fn));
+for i = 1:size(fn, 1)
     x = t(1) + (t(end) - t(1)) * gam(i,:);
     x(end) = t(end);
     Y(i,:) = interp1(x, fn(i,:), t);

@@ -49,6 +49,22 @@ functions) or `"jfpca"` (shooting vectors). `predict` returns joint
 the original time scale. `mvSobol` computes indices for those functions. Pass
 `'warpData'` to `mvCV` to cross-validate an elastic model.
 
+### A fast mean at one input at a time
+
+A fitted model can stand in for a simulator, for example in a calibration, which
+needs its mean at one input at a time and many times over:
+
+```matlab
+m = fit.meanPredictor();      % averages over 100 samples; fit.meanPredictor(n) for n
+m.predict(x)                  % nTest x nMV; for mvBayesElastic, functions on the original time scale
+```
+
+It takes the mean of the basis coefficients, so it is a fixed function of `x`.
+It works with every regression model. One that has a faster way to its posterior
+mean can offer a method `meanPredictor(model, models, idxSamples)`, which
+`help mvbMean` describes; otherwise `predict` is used. `buildtool mex` compiles
+the step from coefficients to functions for elastic bases, which is optional.
+
 ### Cross-validation
 
 `mvCV` (and `mvCVMF` for multi-fidelity models) reports out-of-sample RMSE,
@@ -125,6 +141,7 @@ The remaining test classes cover the rest of the package:
 | `SamplesTest.m`     | the `bayesModelSamples` dynamic container |
 | `MvBayesTest.m`     | the `mvBayes` pipeline end-to-end (fit, predict, `mvSobol`) |
 | `MvCVTest.m`        | the `mvCV` and `mvCVMF` cross-validation drivers |
+| `MeanPredictorTest.m` | `meanPredictor` and `mvbMean` |
 | `ElasticTest.m`     | `basisSetupElastic`, `mvBayesElastic`, elastic `mvCV` (skipped without fdasrvf) |
 
 The `mvBayes`/`mvCV` tests use a lightweight mock model,

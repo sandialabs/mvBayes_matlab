@@ -276,6 +276,25 @@ classdef mvBayes
             end
         end
 
+        function m = meanPredictor(obj, nDraw, options)
+            %MEANPREDICTOR Fast mean prediction, for one input at a time.
+            %
+            %   m = fit.meanPredictor() returns an object with m.predict(X), the
+            %   response at the posterior mean of the basis coefficients. For an
+            %   elastic basis that is a function on the original time scale.
+            %   See mvbMean, also for how a bayesModel can provide a fast mean.
+            %
+            %   nDraw : average over this many evenly spaced posterior samples
+            %           (default 100).
+            %   fast  : false to always use the models' ordinary predict.
+            arguments
+                obj
+                nDraw (1,1) {mustBePositive} = 100
+                options.fast (1,1) logical = true
+            end
+            m = mvbMean.fromFit(obj, nDraw, options.fast);
+        end
+
         function fig=plot(obj)
 
             idxMV = 1:obj.basisInfo.nMV;

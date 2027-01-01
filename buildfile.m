@@ -5,7 +5,8 @@ plan = buildplan(localfunctions);
 
 plan("clean") = CleanTask;
 plan("check") = CodeIssuesTask;
-plan("test") = TestTask("tests");
+plan("mex") = MexTask("mvb_curve_mex.c", ".");   % optional: a faster mvbMean
+plan("test") = TestTask("tests", Dependencies="mex");
 
 % Make the "archive" task the default task in the plan
 plan.DefaultTasks = "package";
